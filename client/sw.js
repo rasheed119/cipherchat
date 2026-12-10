@@ -1,7 +1,7 @@
 // Offline app shell. Chat traffic goes over WebSocket and is never cached.
-const CACHE = 'cipherchat-v2';
+const CACHE = 'cipherchat-v3';
 const SHELL = [
-  './', 'index.html', 'styles.css', 'app.js', 'crypto.js', 'config.js',
+  './', 'index.html', 'styles.css?v=3', 'app.js?v=3', 'crypto.js', 'config.js',
   'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png',
 ];
 
@@ -21,8 +21,10 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return;
+  // Always revalidate with the server so a stale HTTP cache can't mix old scripts with new HTML.
+  const fresh = req.mode === 'navigate' ? fetch(req) : fetch(req, { cache: 'no-cache' });
   e.respondWith(
-    fetch(req)
+    fresh
       .then((res) => {
         if (res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(req, copy)); }
         return res;

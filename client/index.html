@@ -11,9 +11,9 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
-  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="styles.css?v=3">
   <script src="config.js"></script>
-  <script type="module" src="app.js"></script>
+  <script type="module" src="app.js?v=3"></script>
 </head>
 <body>
   <main id="home" class="view">
@@ -75,8 +75,8 @@
     <ol id="messages" aria-live="polite"></ol>
 
     <form id="composer">
-      <button type="button" id="gif-btn" class="gif-btn" aria-label="Send a GIF" title="Send a GIF (or paste / drop one)">GIF</button>
-      <input type="file" id="gif-file" accept="image/gif" hidden>
+      <label for="gif-file" id="gif-btn" class="gif-btn" role="button" tabindex="0" aria-label="Send a GIF" title="Send a GIF (or paste / drop one)">GIF</label>
+      <input type="file" id="gif-file" class="visually-hidden" accept="image/gif" tabindex="-1">
       <textarea id="text" rows="1" maxlength="4000" placeholder="Encrypted message" autocomplete="off"></textarea>
       <button class="primary" aria-label="Send">Send</button>
     </form>

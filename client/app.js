@@ -280,7 +280,11 @@ $('text').addEventListener('input', (e) => {
   e.target.style.height = `${Math.min(e.target.scrollHeight, 140)}px`;
 });
 // GIFs: button, paste, drag and drop.
-$('gif-btn').onclick = () => $('gif-file').click();
+// The GIF button is a <label for="gif-file">, so a click opens the picker natively.
+// Enter/Space do the same for keyboard users.
+$('gif-btn').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('gif-file').click(); }
+});
 $('gif-file').onchange = (e) => { sendGif(e.target.files[0]); e.target.value = ''; };
 $('text').addEventListener('paste', (e) => {
   const file = [...(e.clipboardData?.files || [])].find((f) => f.type === 'image/gif');

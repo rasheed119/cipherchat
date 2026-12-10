@@ -62,10 +62,12 @@ async function serveStatic(req, res) {
   try {
     const body = await fs.readFile(file);
     const ext = path.extname(file);
-    const noCache = ext === '.html' || rel === '/sw.js' || rel === '/config.js';
+    // App code must always be revalidated, or an old app.js can pair with a new index.html.
+    // Only icons are safe to cache for a while.
+    const longCache = rel.startsWith('/icons/');
     res.writeHead(200, {
       'Content-Type': MIME[ext] || 'application/octet-stream',
-      'Cache-Control': noCache ? 'no-cache' : 'public, max-age=3600',
+      'Cache-Control': longCache ? 'public, max-age=86400' : 'no-cache',
       ...SECURITY_HEADERS,
     });
     res.end(body);

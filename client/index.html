@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' ws: wss:; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <title>CipherChat</title>
+  <meta name="description" content="End-to-end encrypted chat rooms. The server only ever sees ciphertext.">
+  <meta name="theme-color" content="#0f1222">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="styles.css">
+  <script src="config.js"></script>
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <main id="home" class="view">
+    <header class="brand">
+      <img src="icons/icon.svg" alt="" width="44" height="44">
+      <div>
+        <h1>CipherChat</h1>
+        <p>End-to-end encrypted rooms. Keys never leave your device.</p>
+      </div>
+    </header>
+
+    <section class="card">
+      <label for="name">Your display name</label>
+      <input id="name" maxlength="32" autocomplete="nickname" placeholder="e.g. Sam">
+    </section>
+
+    <section class="card">
+      <h2>Start a private room</h2>
+      <p class="muted">Creates a random 256-bit key. Anyone with the invite link can read and write.</p>
+      <button id="create" class="primary">New encrypted room</button>
+    </section>
+
+    <section class="card">
+      <h2>Join with a passphrase</h2>
+      <p class="muted">Everyone who types the same passphrase lands in the same room. Use something long and unguessable.</p>
+      <form id="pass-form">
+        <input id="passphrase" type="password" minlength="12" required placeholder="At least 12 characters" autocomplete="off">
+        <button class="secondary" id="pass-btn">Join room</button>
+      </form>
+    </section>
+
+    <section class="card" id="recent-card" hidden>
+      <h2>Recent rooms</h2>
+      <ul id="recent"></ul>
+    </section>
+
+    <footer class="foot">
+      <button id="install" class="link" hidden>Install app</button>
+      <span class="muted small">AES-GCM-256 · HKDF · PBKDF2 · Web Crypto</span>
+    </footer>
+  </main>
+
+  <main id="chat" class="view" hidden>
+    <header class="bar">
+      <button id="back" class="icon" aria-label="Leave room">&larr;</button>
+      <div class="title">
+        <strong id="room-label">Room</strong>
+        <span class="small muted"><span id="status-dot" class="dot"></span> <span id="status">Connecting…</span> · <span id="presence">0</span> online</span>
+      </div>
+      <button id="verify" class="icon" aria-label="Safety code" title="Safety code">🔒</button>
+      <button id="share" class="icon" aria-label="Share invite" title="Share invite">⤴</button>
+    </header>
+
+    <div id="safety" class="safety" hidden>
+      <p class="small">Compare this safety code with the other people in the room (in person or on a call). If it matches, you share the same key.</p>
+      <code id="safety-code"></code>
+    </div>
+
+    <ol id="messages" aria-live="polite"></ol>
+
+    <form id="composer">
+      <textarea id="text" rows="1" maxlength="4000" placeholder="Encrypted message" autocomplete="off"></textarea>
+      <button class="primary" aria-label="Send">Send</button>
+    </form>
+  </main>
+
+  <div id="toast" role="status" hidden></div>
+</body>
+</html>

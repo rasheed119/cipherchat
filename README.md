@@ -13,12 +13,18 @@ browser with the Web Crypto API; the relay server only ever stores and forwards 
 | Room secret | 32 random bytes, kept in the invite link's `#k=` fragment. Browsers never send the fragment to a server. |
 | Passphrase rooms | Secret = PBKDF2-SHA-256(passphrase, 600 000 iterations). Same passphrase → same room. |
 | Message key | HKDF-SHA-256(secret) → AES-GCM-256 key, non-extractable. |
-| Each message | `{id, from, name, text, ts}` as JSON, sealed with AES-GCM, a fresh 96-bit IV and the room id as associated data. Display names are inside the ciphertext. |
+| Each message | `{id, from, name, ts, text}` or `{…, gif}` as JSON, sealed with AES-GCM, a fresh 96-bit IV and the room id as associated data. Display names are inside the ciphertext. |
 | Room id (all the relay sees) | First 16 bytes of SHA-256("cipherchat/room/" ‖ secret). |
 | Safety code | 30 digits from SHA-256("cipherchat/verify/" ‖ secret); compare out of band to confirm you share the key. |
 
-The relay keeps up to 200 ciphertext messages per room for 24 hours, in memory only, so
-people who join late can catch up. Restarting the relay wipes it.
+**GIFs** (up to 1.5 MB) are sent with the GIF button, by pasting, or by dropping a file on the
+chat. The file bytes travel inside the same encrypted message, so the relay sees only
+ciphertext, and no third-party GIF service is contacted. On receipt the bytes must start
+with a GIF header and are shown from an `image/gif` blob, so a sender cannot slip in SVG or HTML.
+
+The relay keeps up to 200 ciphertext messages (at most 20 MB) per room for 24 hours, in memory
+only, with a 150 MB cap across all rooms, so people who join late can catch up. Restarting the
+relay wipes it.
 
 ### Limits, honestly stated
 

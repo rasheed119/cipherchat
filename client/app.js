@@ -81,6 +81,7 @@ async function enterRoom(secret, label) {
   const name = existing?.label || label || `Room ${room.roomId.slice(0, 6)}`;
   remember(room, name);
   seen.clear();
+  for (const img of $('messages').querySelectorAll('img[src^="blob:"]')) URL.revokeObjectURL(img.src);
   $('messages').replaceChildren();
   $('room-label').textContent = name;
   $('safety-code').textContent = room.safety;
@@ -129,6 +130,7 @@ function connect() {
     else if (msg.t === 'history') for (const item of msg.items) await receive(item);
     else if (msg.t === 'msg') await receive(msg);
     else if (msg.t === 'error' && msg.error === 'rate_limited') toast('Slow down a little');
+    else if (msg.t === 'error' && msg.error === 'too_large') toast('That message was too large to send');
   };
   sock.onclose = () => {
     if (ws !== sock || room !== current) return;
@@ -142,10 +144,45 @@ function disconnect() {
   if (ws) { const s = ws; ws = null; s.close(); }
 }
 
+// ---------- GIFs ----------
+const MAX_GIF_BYTES = 1.5 * 1024 * 1024;
+
+function isGif(bytes) {
+  // "GIF87a" or "GIF89a"
+  return bytes.length > 10 && bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x38
+    && (bytes[4] === 0x37 || bytes[4] === 0x39) && bytes[5] === 0x61;
+}
+
+// Turns decrypted GIF bytes into an <img>. Bytes are checked to really be a GIF and
+// the Blob is forced to image/gif, so a sender cannot smuggle in SVG or HTML.
+function gifElement(b64) {
+  let bytes;
+  try { bytes = b64urlDecode(b64); } catch { return null; }
+  if (!isGif(bytes)) return null;
+  const img = document.createElement('img');
+  img.alt = 'GIF';
+  img.decoding = 'async';
+  img.width = bytes[6] | (bytes[7] << 8);  // logical screen size from the header,
+  img.height = bytes[8] | (bytes[9] << 8); // so the layout does not jump on load
+  img.src = URL.createObjectURL(new Blob([bytes], { type: 'image/gif' }));
+  return img;
+}
+
+async function sendGif(file) {
+  if (!file || !room) return;
+  if (file.type && file.type !== 'image/gif') return toast('Only GIF files are supported');
+  if (file.size > MAX_GIF_BYTES) return toast('GIF is too big (max 1.5 MB)');
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  if (!isGif(bytes)) return toast('That file is not a GIF');
+  toast('Encrypting GIF…');
+  await sendPayload({ gif: b64urlEncode(bytes) });
+}
+
 // ---------- messages ----------
 async function receive({ data, ts }) {
   const p = await open(room, data);
-  if (!p || typeof p.text !== 'string' || typeof p.id !== 'string') return; // not for us / tampered
+  if (!p || typeof p.id !== 'string') return; // not for us / tampered
+  if (typeof p.text !== 'string' && typeof p.gif !== 'string') return;
   if (seen.has(p.id)) return;
   seen.add(p.id);
   render({ ...p, ts: ts || p.ts });
@@ -168,20 +205,33 @@ function render(p) {
   meta.textContent = `${p.from === clientId ? 'You' : String(p.name || 'Anonymous').slice(0, 32)} · ${new Date(p.ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
   const bubble = document.createElement('div');
   bubble.className = 'bubble';
-  bubble.textContent = p.text; // never innerHTML
+  if (typeof p.gif === 'string') {
+    const img = gifElement(p.gif);
+    if (!img) return;
+    bubble.classList.add('media');
+    bubble.append(img);
+    img.addEventListener('load', () => { if (atBottom || p.from === clientId) list.scrollTop = list.scrollHeight; });
+  } else {
+    bubble.textContent = p.text; // never innerHTML
+  }
   li.append(meta, bubble);
   list.append(li);
   if (atBottom || p.from === clientId) list.scrollTop = list.scrollHeight;
   if (document.hidden && p.from !== clientId) document.title = '• CipherChat';
 }
 
+async function sendPayload(content) {
+  if (!ws || ws.readyState !== WebSocket.OPEN) { toast('Not connected yet'); return false; }
+  const payload = { id: b64urlEncode(crypto.getRandomValues(new Uint8Array(12))), from: clientId, name: displayName(), ts: Date.now(), ...content };
+  ws.send(JSON.stringify({ t: 'msg', data: await seal(room, payload) }));
+  return true;
+}
+
 async function sendMessage() {
   const box = $('text');
   const text = box.value.trim();
   if (!text || !room) return;
-  if (!ws || ws.readyState !== WebSocket.OPEN) return toast('Not connected yet');
-  const payload = { id: b64urlEncode(crypto.getRandomValues(new Uint8Array(12))), from: clientId, name: displayName(), text, ts: Date.now() };
-  ws.send(JSON.stringify({ t: 'msg', data: await seal(room, payload) }));
+  if (!(await sendPayload({ text }))) return;
   box.value = '';
   box.style.height = '';
 }
@@ -229,6 +279,24 @@ $('text').addEventListener('input', (e) => {
   e.target.style.height = '';
   e.target.style.height = `${Math.min(e.target.scrollHeight, 140)}px`;
 });
+// GIFs: button, paste, drag and drop.
+$('gif-btn').onclick = () => $('gif-file').click();
+$('gif-file').onchange = (e) => { sendGif(e.target.files[0]); e.target.value = ''; };
+$('text').addEventListener('paste', (e) => {
+  const file = [...(e.clipboardData?.files || [])].find((f) => f.type === 'image/gif');
+  if (file) { e.preventDefault(); sendGif(file); }
+});
+let dragDepth = 0;
+$('chat').addEventListener('dragenter', (e) => { if (e.dataTransfer?.types.includes('Files')) { dragDepth++; $('chat').classList.add('dragging'); } });
+$('chat').addEventListener('dragleave', () => { if (--dragDepth <= 0) { dragDepth = 0; $('chat').classList.remove('dragging'); } });
+$('chat').addEventListener('dragover', (e) => e.preventDefault());
+$('chat').addEventListener('drop', (e) => {
+  e.preventDefault();
+  dragDepth = 0;
+  $('chat').classList.remove('dragging');
+  sendGif([...(e.dataTransfer?.files || [])][0]);
+});
+
 document.addEventListener('visibilitychange', () => { if (!document.hidden) document.title = 'CipherChat'; });
 
 // PWA install + offline shell

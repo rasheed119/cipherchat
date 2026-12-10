@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' ws: wss:; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self' ws: wss:; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
   <meta name="referrer" content="no-referrer">
   <title>CipherChat</title>
   <meta name="description" content="End-to-end encrypted chat rooms. The server only ever sees ciphertext.">
@@ -75,6 +75,8 @@
     <ol id="messages" aria-live="polite"></ol>
 
     <form id="composer">
+      <button type="button" id="gif-btn" class="gif-btn" aria-label="Send a GIF" title="Send a GIF (or paste / drop one)">GIF</button>
+      <input type="file" id="gif-file" accept="image/gif" hidden>
       <textarea id="text" rows="1" maxlength="4000" placeholder="Encrypted message" autocomplete="off"></textarea>
       <button class="primary" aria-label="Send">Send</button>
     </form>

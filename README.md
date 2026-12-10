@@ -36,6 +36,23 @@ The server never stores message text, GIFs or private keys in readable form.
 **GIFs** travel inside the same encrypted message. When one arrives, its bytes must start with a
 GIF header, and it is shown from an `image/gif` blob, so a sender can't slip in SVG or HTML.
 
+### Push notifications
+
+Turn them on from the banner in the chat list or the ⋮ menu. When a message arrives and none of
+your open CipherChat tabs is in front of you, the server sends a Web Push to each device you
+enabled. The push holds the sender's name and the message **ciphertext**, never the text. The
+service worker (`client/sw.js`) opens it with the private key already stored on that device and
+shows the text, so neither the server nor the push service (Google, Mozilla, Apple) can read it.
+A device that can't decrypt shows "New message". Big messages such as GIFs are announced as
+"New message" too.
+
+- Signing out removes the device's subscription.
+- The server only sends to the known push services (Google, Mozilla, Apple, Microsoft).
+- **iPhone/iPad:** iOS only allows web push for installed apps. Open the site in Safari, tap
+  Share, then **Add to Home Screen**, and turn notifications on from the app on your home screen.
+- VAPID keys are created on first use and kept in MongoDB (`config` collection). To manage
+  them yourself, set `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY`.
+
 ### Limits, honestly stated
 
 - **No forward secrecy.** The chat key is fixed for each pair of identity keys. If a private key
@@ -69,6 +86,8 @@ npm test           # crypto tests + full API/WebSocket test against an in-memory
 | `MONGODB_DB` | no | Database name (default `cipherchat`). |
 | `GOOGLE_CLIENT_ID` | no | OAuth 2.0 Web client id. When set, the "Continue with Google" button appears. |
 | `CORS_ORIGINS` | no | Comma-separated origins allowed to call the API (default `https://cipherchat-rose.vercel.app`). |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | no | Web Push keys (from `npx web-push generate-vapid-keys`). If unset, they are generated once and stored in MongoDB. |
+| `VAPID_SUBJECT` | no | Contact URL or `mailto:` sent to push services (default: the Vercel site URL). |
 
 ### MongoDB Atlas
 

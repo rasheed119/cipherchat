@@ -6,6 +6,8 @@
 //   sessions      { tokenHash, user, createdAt, expiresAt }          (TTL index on expiresAt)
 //   conversations { members:[a,b], pairKey, createdBy, createdAt, updatedAt, last?, unread:{uid:n} }
 //   messages      { conv, from, to, clientId, data, ts, deliveredAt, readAt }
+//   pushSubs      { endpoint, keys, user, tokenHash, updatedAt }       (Web Push subscriptions)
+//   config        { _id: 'vapid', publicKey, privateKey }
 
 import { MongoClient, ObjectId } from 'mongodb';
 
@@ -34,6 +36,9 @@ export async function connect(uri, dbName = process.env.MONGODB_DB || 'ciphercha
     d.collection('messages').createIndex({ conv: 1, _id: -1 }),
     d.collection('messages').createIndex({ from: 1, clientId: 1 }, { unique: true }),
     d.collection('messages').createIndex({ to: 1, deliveredAt: 1 }),
+    d.collection('pushSubs').createIndex({ endpoint: 1 }, { unique: true }),
+    d.collection('pushSubs').createIndex({ user: 1 }),
+    d.collection('pushSubs').createIndex({ tokenHash: 1 }),
   ]);
   db = d;
   return d;

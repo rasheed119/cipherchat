@@ -12,7 +12,12 @@ const roundRect = (x, y, x0, y0, w, h, r) => {
 };
 
 // Colour at a point in the 512x512 design space; null = transparent.
-function sample(x, y, { maskable }) {
+function sample(x, y, { maskable, badge }) {
+  if (badge) {
+    // Notification badge: white lock on transparent (Android tints it).
+    const c = sample(x, y, { maskable: true });
+    return c === WHITE ? WHITE : null;
+  }
   if (!maskable && !roundRect(x, y, 0, 0, 512, 512, 112)) return null;
   // Lock (scaled toward the centre for the maskable safe zone).
   const s = maskable ? 0.72 : 1;
@@ -70,4 +75,5 @@ const out = new URL('../client/icons/', import.meta.url);
 writeFileSync(new URL('icon-192.png', out), render(192, { maskable: false }));
 writeFileSync(new URL('icon-512.png', out), render(512, { maskable: false }));
 writeFileSync(new URL('icon-maskable-512.png', out), render(512, { maskable: true }));
+writeFileSync(new URL('badge-96.png', out), render(96, { badge: true }));
 console.log('icons written');

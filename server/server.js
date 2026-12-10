@@ -12,8 +12,11 @@ import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { connect, col, oid, db } from './db.js';
 import {
-  hashPassword, verifyPassword, createSession, deleteSession, userForToken, verifyGoogleToken,
+  hashPassword, verifyPassword, createSession, deleteSession, userForToken, verifyGoogleToken, sha256,
 } from './auth.js';
+import {
+  vapidKeys, cleanSubscription, saveSubscription, removeSubscription, removeSessionSubscriptions, notify,
+} from './push.js';
 
 const PORT = Number(process.env.PORT) || 8080;
 const CLIENT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../client');
@@ -104,6 +107,8 @@ function throttleAuth(req) {
 
 const sockets = new Map(); // userId -> Set<WebSocket>
 const isOnline = (id) => sockets.has(String(id));
+// Someone with the app open in front of them doesn't need a push notification.
+const isWatching = (id) => [...(sockets.get(String(id)) || [])].some((ws) => ws.visible);
 
 function publicUser(u) {
   return {
@@ -223,6 +228,13 @@ async function storeMessage(user, convId, clientId, data) {
   const out = messageOut(doc);
   pushTo(to, { t: 'msg', message: out });
   pushTo(user._id, { t: 'msg', message: out });
+  if (!isWatching(to)) {
+    // Fire and forget: the push carries ciphertext only; the recipient's device decrypts it.
+    notify(to, {
+      t: 'msg', conv: out.conv, to: String(to), from: out.from, fromName: user.name,
+      peerKey: user.publicKey || null, clientId, data: data.length <= 2000 ? data : null, ts: out.ts,
+    });
+  }
   return { message: out };
 }
 
@@ -296,11 +308,29 @@ async function api(req, res, url) {
 
   if (p === '/api/auth/logout' && method === 'POST') {
     const m = /^Bearer (.+)$/.exec(req.headers.authorization || '');
+    if (m) await removeSessionSubscriptions(sha256(m[1]));
     await deleteSession(m?.[1]);
     return json(res, 200, { ok: true });
   }
 
   const user = await authed(req);
+
+  // Push notifications
+  if (p === '/api/push/key' && method === 'GET') {
+    return json(res, 200, { publicKey: (await vapidKeys()).publicKey });
+  }
+  if (p === '/api/push/subscribe' && method === 'POST') {
+    const sub = cleanSubscription(await readJson(req));
+    if (!sub) throw new HttpError(400, 'bad_subscription', 'This browser gave an unsupported push subscription');
+    const token = /^Bearer (.+)$/.exec(req.headers.authorization)[1];
+    await saveSubscription(user._id, sha256(token), sub);
+    return json(res, 200, { ok: true });
+  }
+  if (p === '/api/push/unsubscribe' && method === 'POST') {
+    const body = await readJson(req);
+    if (typeof body.endpoint === 'string') await removeSubscription(user._id, body.endpoint);
+    return json(res, 200, { ok: true });
+  }
 
   // Profile photo: a small square image (the client resizes it to 256x256).
   if (p === '/api/me/avatar' && method === 'PUT') {
@@ -485,6 +515,7 @@ const send = (ws, obj) => { if (ws.readyState === ws.OPEN) ws.send(JSON.stringif
 
 async function onAuthed(ws, user) {
   ws.user = user;
+  ws.visible = true; // until the page says it's hidden
   const id = String(user._id);
   const first = !sockets.has(id);
   if (first) sockets.set(id, new Set());
@@ -539,6 +570,8 @@ wss.on('connection', (ws) => {
       } else if (msg.t === 'typing') {
         const conv = await loadConversation(user, msg.conv);
         pushTo(peerOf(conv, user), { t: 'typing', conv: String(conv._id), user: String(user._id) });
+      } else if (msg.t === 'visible') {
+        ws.visible = !!msg.on;
       } else if (msg.t === 'read') {
         await markRead(user, await loadConversation(user, msg.conv));
       }

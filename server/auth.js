@@ -29,7 +29,7 @@ export async function verifyPassword(password, stored) {
   return crypto.timingSafeEqual(expected, got);
 }
 
-const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
+export const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
 
 export async function createSession(userId) {
   const token = crypto.randomBytes(32).toString('base64url');

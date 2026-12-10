@@ -7,24 +7,25 @@
   <meta name="referrer" content="no-referrer">
   <title>CipherChat</title>
   <meta name="description" content="End-to-end encrypted messaging. The server only ever stores ciphertext.">
-  <meta name="theme-color" content="#0f1222">
+  <meta name="theme-color" content="#f4f3fb" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0b0a18" media="(prefers-color-scheme: dark)">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
-  <link rel="stylesheet" href="styles.css?v=6">
+  <link rel="stylesheet" href="styles.css?v=7">
   <script src="config.js"></script>
-  <script type="module" src="app.js?v=6"></script>
+  <script type="module" src="app.js?v=7"></script>
 </head>
 <body>
-  <div id="loading" class="center-screen"><img src="icons/icon.svg" alt="" width="64" height="64"><p class="muted">Loading…</p></div>
+  <div id="loading" class="center-screen aurora"><img class="logo pulse" src="icons/icon.svg" alt="" width="72" height="72"><p class="muted">Loading…</p></div>
 
   <!-- Sign in / sign up -->
-  <main id="auth" class="center-screen" hidden>
+  <main id="auth" class="center-screen aurora" hidden>
     <div class="card auth-card">
       <header class="brand">
-        <img src="icons/icon.svg" alt="" width="48" height="48">
+        <img class="logo" src="icons/icon.svg" alt="" width="56" height="56">
         <div>
-          <h1>CipherChat</h1>
+          <h1 class="gradient-text">CipherChat</h1>
           <p>Private messaging, end-to-end encrypted.</p>
         </div>
       </header>
@@ -55,8 +56,9 @@
   </main>
 
   <!-- Encryption key setup / unlock -->
-  <main id="keys" class="center-screen" hidden>
+  <main id="keys" class="center-screen aurora" hidden>
     <div class="card auth-card">
+      <img class="logo keys-logo" src="icons/icon.svg" alt="" width="52" height="52">
       <h2 id="keys-title">Protect your chats</h2>
       <p id="keys-text" class="muted small"></p>
       <form id="keys-form" novalidate>
@@ -86,39 +88,53 @@
           <strong id="me-name"></strong>
           <div class="small muted"><span id="status-dot" class="dot"></span> <span id="status">Connecting…</span></div>
         </div>
-        <button id="install" type="button" class="icon" title="Install app" aria-label="Install app" hidden>⤓</button>
-        <button id="menu-btn" type="button" class="icon" aria-haspopup="true" aria-label="Menu">⋮</button>
+        <button id="install" type="button" class="icon" title="Install app" aria-label="Install app" hidden><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg></button>
+        <button id="menu-btn" type="button" class="icon" aria-haspopup="true" aria-label="Menu"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="1.4" fill="currentColor"/><circle cx="12" cy="12" r="1.4" fill="currentColor"/><circle cx="12" cy="19" r="1.4" fill="currentColor"/></svg></button>
         <div id="menu" class="menu" role="menu" hidden>
           <label for="avatar-file" role="menuitem" class="menu-item">Change profile photo</label>
           <button type="button" role="menuitem" id="menu-remove-photo" hidden>Remove profile photo</button>
+          <button type="button" role="menuitem" id="menu-push">Turn on notifications</button>
           <button type="button" role="menuitem" id="menu-rename">Change name</button>
           <button type="button" role="menuitem" id="menu-logout">Sign out</button>
         </div>
       </header>
       <form id="new-chat" class="search">
-        <input id="new-chat-email" type="email" placeholder="Start a chat: enter their email" autocomplete="off" aria-label="Email of the person to chat with">
-        <button class="primary" aria-label="Start chat">+</button>
+        <div class="search-field">
+          <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input id="new-chat-email" type="email" placeholder="New chat: friend's email" autocomplete="off" aria-label="Email of the person to chat with">
+        </div>
+        <button class="primary" aria-label="Start chat"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg></button>
       </form>
+      <div id="push-banner" class="push-banner" hidden>
+        <span class="push-bell" aria-hidden="true">🔔</span>
+        <div class="grow">
+          <strong>Get notified</strong>
+          <span class="small">See new messages even when CipherChat is closed. Decrypted on this device only.</span>
+        </div>
+        <button id="push-enable" type="button" class="primary small-btn">Turn on</button>
+        <button id="push-dismiss" type="button" class="icon" aria-label="Not now">✕</button>
+      </div>
       <ul id="conv-list" class="conv-list"></ul>
       <p id="conv-empty" class="muted small empty-hint">No chats yet. Enter a friend's email above to start one. They need a CipherChat account.</p>
     </aside>
 
     <section class="main">
       <div id="placeholder" class="placeholder">
-        <img src="icons/icon.svg" alt="" width="72" height="72">
-        <h2>CipherChat</h2>
-        <p class="muted small">Your messages are end-to-end encrypted.<br>Pick a chat or start a new one.</p>
+        <div class="hero-lock"><img class="logo float" src="icons/icon.svg" alt="" width="96" height="96"></div>
+        <h2 class="gradient-text">CipherChat</h2>
+        <p class="muted">Your messages are end-to-end encrypted.<br>Pick a chat or start a new one.</p>
+        <p class="e2e-chip"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg> Only you and the people you talk to can read them</p>
       </div>
 
       <div id="chat" class="chat" hidden>
         <header class="bar">
-          <button id="back" type="button" class="icon only-mobile" aria-label="Back to chats">&larr;</button>
+          <button id="back" type="button" class="icon only-mobile" aria-label="Back to chats"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg></button>
           <div class="avatar" id="peer-avatar"></div>
           <div class="title">
             <strong id="peer-name"></strong>
             <span class="small muted" id="peer-status"></span>
           </div>
-          <button id="verify" type="button" class="icon" aria-label="Encryption details" title="Encryption details">🔒</button>
+          <button id="verify" type="button" class="icon" aria-label="Encryption details" title="Encryption details"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"/><path d="m9 12 2 2 4-4"/></svg></button>
         </header>
 
         <div id="safety" class="safety" hidden>
@@ -132,7 +148,7 @@
           <label for="gif-file" id="gif-btn" class="gif-btn" role="button" tabindex="0" aria-label="Send a GIF" title="Send a GIF (or paste / drop one)">GIF</label>
           <input type="file" id="gif-file" class="visually-hidden" accept="image/gif" tabindex="-1">
           <div id="text" class="composer-input" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Message" data-placeholder="Message" enterkeyhint="send" spellcheck="true"></div>
-          <button class="primary send" aria-label="Send">➤</button>
+          <button class="primary send" aria-label="Send"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12 20 4l-6 16-2.5-6.5z"/><path d="m11.5 13.5 3-3"/></svg></button>
         </form>
       </div>
     </section>

@@ -24,17 +24,20 @@ test.after(async () => {
   setTimeout(() => process.exit(0), 100).unref();
 });
 
-async function call(path, { method = 'GET', body, token } = {}) {
+async function call(path, { method = 'GET', body, token, ip } = {}) {
   const res = await fetch(base + path, {
     method,
-    headers: { ...(body && { 'Content-Type': 'application/json' }), ...(token && { Authorization: `Bearer ${token}` }) },
+    headers: {
+      ...(body && { 'Content-Type': 'application/json' }), ...(token && { Authorization: `Bearer ${token}` }),
+      ...(ip && { 'X-Forwarded-For': ip }),
+    },
     body: body && JSON.stringify(body),
   });
   return { status: res.status, body: await res.json().catch(() => ({})) };
 }
 
-async function account(name, email) {
-  const r = await call('/api/auth/register', { method: 'POST', body: { name, email, password: 'password123' } });
+async function account(name, email, ip) {
+  const r = await call('/api/auth/register', { method: 'POST', ip, body: { name, email, password: 'password123' } });
   assert.equal(r.status, 201, JSON.stringify(r.body));
   const id = await C.generateIdentity();
   const backup = await C.wrapPrivateKey(id.jwk, 'my backup phrase', id.publicKey);
@@ -183,4 +186,63 @@ test('profile photos: upload, visible to contacts only, removable', async () => 
 
   assert.equal((await call('/api/me/avatar', { method: 'DELETE', token: carol.token })).body.user.avatar, null);
   assert.equal((await get(dan.token)).status, 404);
+});
+
+test('push notifications: subscribe, ciphertext-only payload, skipped while watching, removed on logout', async () => {
+  const { _setTransport } = await import('../server/push.js');
+  const sent = [];
+  _setTransport(async (sub, body, opts) => { sent.push({ sub, body: JSON.parse(body), opts }); return { statusCode: 201 }; });
+
+  const carol = await account('Carol', 'pushcarol@example.com', '10.0.0.7');
+  const dave = await account('Dave', 'pushdave@example.com', '10.0.0.7');
+  const key = await call('/api/push/key', { token: dave.token });
+  assert.equal(key.status, 200);
+  assert.match(key.body.publicKey, /^[A-Za-z0-9_-]{87}$/);
+  assert.equal((await call('/api/push/key', { token: carol.token })).body.publicKey, key.body.publicKey, 'one VAPID key per server');
+
+  const keys = { p256dh: 'B' + 'x'.repeat(86), auth: 'y'.repeat(22) };
+  const bad = (endpoint) => call('/api/push/subscribe', { method: 'POST', token: dave.token, body: { endpoint, keys } });
+  assert.equal((await bad('http://fcm.googleapis.com/fcm/send/abc')).status, 400, 'https only');
+  assert.equal((await bad('https://evil.example.com/hook')).status, 400, 'unknown push host refused');
+  assert.equal((await bad('https://fcm.googleapis.com.evil.com/x')).status, 400, 'suffix trick refused');
+  const endpoint = 'https://fcm.googleapis.com/fcm/send/dave-device-1';
+  assert.equal((await call('/api/push/subscribe', { method: 'POST', token: dave.token, body: { endpoint, keys } })).status, 200);
+
+  const conv = (await call('/api/conversations', { method: 'POST', token: carol.token, body: { email: 'pushdave@example.com' } })).body.conversation;
+  const convKey = await C.conversationKey(carol.priv, dave.user.publicKey, conv.id);
+  const say = async (text) => {
+    const clientId = 'c' + Math.random().toString(36).slice(2, 12);
+    const data = await C.seal(convKey, { conv: conv.id, from: carol.user.id, clientId }, { text });
+    const r = await call(`/api/conversations/${conv.id}/messages`, { method: 'POST', token: carol.token, body: { clientId, data } });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    return { clientId, data };
+  };
+
+  // Dave is offline: he gets a push with ciphertext, which his key opens.
+  const m1 = await say('secret hello');
+  const p = await until(() => sent[0]);
+  assert.equal(p.sub.endpoint, endpoint);
+  assert.equal(p.body.fromName, 'Carol');
+  assert.equal(p.body.data, m1.data);
+  assert.ok(!JSON.stringify(p.body).includes('secret hello'), 'plaintext never leaves the browser');
+  assert.equal(p.opts.topic, conv.id);
+  const daveKey = await C.conversationKey(dave.priv, p.body.peerKey, p.body.conv);
+  assert.deepEqual(await C.open(daveKey, { conv: p.body.conv, from: p.body.from, clientId: p.body.clientId }, p.body.data), { text: 'secret hello' });
+
+  // Dave has the app open and visible: no push. Hidden: push again.
+  const ws = await socket(dave.token);
+  await say('while watching');
+  await new Promise((r) => setTimeout(r, 200));
+  assert.equal(sent.length, 1);
+  ws.send(JSON.stringify({ t: 'visible', on: false }));
+  await new Promise((r) => setTimeout(r, 100));
+  await say('in background');
+  await until(() => sent.length === 2);
+  ws.close();
+
+  // Signing out removes the device's subscription.
+  assert.equal((await call('/api/auth/logout', { method: 'POST', token: dave.token })).status, 200);
+  await say('after logout');
+  await new Promise((r) => setTimeout(r, 200));
+  assert.equal(sent.length, 2);
 });

@@ -82,6 +82,12 @@ function avatarUrl(id, v) {
 }
 
 /** Paints initials on a coloured circle, then the profile photo once it has loaded. */
+const AVATAR_GRADIENTS = [
+  ['#7b6cff', '#b94cf0'], ['#ff6a9b', '#ff9a5b'], ['#22c1e9', '#5b6cf9'], ['#14a38f', '#3fe08a'],
+  ['#f7971e', '#f5c400'], ['#ee0979', '#ff6a00'], ['#8e2de2', '#4a3cf0'], ['#00a99d', '#8fc93d'],
+  ['#fc5c7d', '#6a82fb'], ['#36c9a0', '#1d6fb0'], ['#f857a6', '#a457ff'], ['#3a7bd5', '#00d2ff'],
+];
+
 function paintAvatar(el, user) {
   const name = user?.name || '?';
   let h = 0;
@@ -89,7 +95,9 @@ function paintAvatar(el, user) {
   const stamp = `${user?.id}:${user?.avatar || ''}`;
   el.dataset.stamp = stamp;
   el.textContent = initials(name);
-  el.style.background = `hsl(${h % 360} 55% 45%)`;
+  h = Math.imul(h ^ (h >>> 15), 2246822507) >>> 0;
+  const [c1, c2] = AVATAR_GRADIENTS[((h ^ (h >>> 13)) >>> 0) % AVATAR_GRADIENTS.length];
+  el.style.background = `linear-gradient(135deg, ${c1}, ${c2})`;
   if (!user?.avatar) return;
   avatarUrl(user.id, user.avatar).then((url) => {
     if (!url || el.dataset.stamp !== stamp) return;
@@ -259,6 +267,7 @@ function signOutLocal() {
 }
 
 async function signOut() {
+  await disablePushLocally();
   try { await api('/api/auth/logout', { method: 'POST' }); } catch { /* already gone */ }
   signOutLocal();
 }
@@ -354,6 +363,100 @@ async function startApp() {
   await loadConversations();
   const m = /^#\/c\/([a-f0-9]{24})$/.exec(location.hash);
   if (m && state.convs.has(m[1])) openChat(m[1], false);
+  syncPush();
+}
+
+// ---------------------------------------------------------------- push notifications
+//
+// The server pushes the sender's name and the message ciphertext. sw.js opens it
+// with this device's private key (IndexedDB), so the notification can show the
+// text without the server or the push service ever seeing it.
+
+const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const isIos = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const isStandalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+
+async function subscribePush() {
+  const reg = await navigator.serviceWorker.ready;
+  const { publicKey } = await api('/api/push/key');
+  let sub = await reg.pushManager.getSubscription();
+  const want = C.b64urlEncode(C.b64urlDecode(publicKey));
+  const have = sub?.options?.applicationServerKey && C.b64urlEncode(new Uint8Array(sub.options.applicationServerKey));
+  if (sub && have && have !== want) { await sub.unsubscribe(); sub = null; } // server key changed
+  if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: C.b64urlDecode(publicKey) });
+  await api('/api/push/subscribe', { method: 'POST', body: sub.toJSON() });
+  state.pushActive = true;
+}
+
+async function disablePushLocally() {
+  state.pushActive = false;
+  if (!pushSupported()) return;
+  try {
+    const sub = await (await navigator.serviceWorker.ready).pushManager.getSubscription();
+    if (!sub) return;
+    await api('/api/push/unsubscribe', { method: 'POST', body: { endpoint: sub.endpoint } }).catch(() => {});
+    await sub.unsubscribe();
+  } catch { /* nothing to undo */ }
+}
+
+/** Re-registers this device after sign-in if notifications were already allowed. */
+async function syncPush() {
+  renderPushUi();
+  if (!pushSupported() || Notification.permission !== 'granted' || localStorage.getItem('cc.push') === 'off') return;
+  try { await subscribePush(); } catch (e) { state.pushActive = false; console.warn('push', e); }
+  renderPushUi();
+}
+
+async function enablePush() {
+  if (!pushSupported()) {
+    return toast(isIos && !isStandalone
+      ? 'On iPhone: tap Share, then "Add to Home Screen", and open CipherChat from there'
+      : "This browser can't show notifications");
+  }
+  const perm = await Notification.requestPermission();
+  if (perm !== 'granted') {
+    renderPushUi();
+    return toast(perm === 'denied' ? 'Notifications are blocked. Allow them in your browser settings.' : 'Notifications not turned on');
+  }
+  try {
+    await subscribePush();
+    localStorage.removeItem('cc.push');
+    toast('Notifications on 🔔');
+  } catch (e) {
+    state.pushActive = false;
+    toast("Couldn't turn on notifications: " + (e.message || e));
+  }
+  renderPushUi();
+}
+
+async function disablePush() {
+  localStorage.setItem('cc.push', 'off');
+  await disablePushLocally();
+  toast('Notifications off');
+  renderPushUi();
+}
+
+function pushIsOn() {
+  return !!state.pushActive && Notification.permission === 'granted';
+}
+
+function renderPushUi() {
+  const on = pushIsOn();
+  $('menu-push').textContent = on ? 'Turn off notifications' : 'Turn on notifications';
+  const dismissed = localStorage.getItem('cc.pushBanner') === 'no';
+  const denied = pushSupported() && Notification.permission === 'denied';
+  $('push-banner').hidden = on || dismissed || denied || localStorage.getItem('cc.push') === 'off';
+}
+
+function clearNotifications(convId) {
+  navigator.serviceWorker?.getRegistration()
+    .then((reg) => reg?.getNotifications({ tag: `conv-${convId}` }))
+    .then((list) => list?.forEach((n) => n.close()))
+    .catch(() => {});
+}
+
+function reportVisibility() {
+  wsSend({ t: 'visible', on: document.visibilityState === 'visible' });
 }
 
 async function loadConversations() {
@@ -442,6 +545,7 @@ async function openChat(id, push = true) {
   if (!conv) return;
   if (push && location.hash !== `#/c/${id}`) history.pushState(null, '', `#/c/${id}`);
   state.active = id;
+  clearNotifications(id);
   revokeBlobs();
   $('placeholder').hidden = true;
   $('chat').hidden = false;
@@ -624,7 +728,9 @@ async function appendMessage(conv, m) {
   const stick = isNearBottom() || m.from === state.me.id;
   const lastDay = [...ol.querySelectorAll('li.day')].at(-1)?.dataset.day;
   if (lastDay !== new Date(m.ts).toDateString()) ol.append(dayDivider(m.ts));
-  ol.append(messageEl(m));
+  const el = messageEl(m);
+  el.classList.add('enter');
+  ol.append(el);
   if (stick) ol.scrollTop = ol.scrollHeight;
 }
 
@@ -780,6 +886,7 @@ function acceptServerMessage(sm) {
 async function onEvent(msg) {
   switch (msg.t) {
     case 'ready': {
+      reportVisibility();
       const reconnect = state.wsRetry > 0;
       state.wsRetry = 0;
       setStatus('Encrypted · online', 'ok');
@@ -985,6 +1092,15 @@ chatEl.addEventListener('drop', (e) => {
   sendGif(firstImage(e.dataTransfer));
 });
 
+$('menu-push').onclick = () => { $('menu').hidden = true; (pushIsOn() ? disablePush : enablePush)(); };
+$('push-enable').onclick = enablePush;
+$('push-dismiss').onclick = () => { localStorage.setItem('cc.pushBanner', 'no'); renderPushUi(); };
+// Tapping a notification while the app is already open: jump to that chat.
+navigator.serviceWorker?.addEventListener('message', (e) => {
+  if (e.data?.t === 'open' && state.convs.has(e.data.conv)) openChat(e.data.conv);
+});
+document.addEventListener('visibilitychange', reportVisibility);
+window.addEventListener('pagehide', () => wsSend({ t: 'visible', on: false }));
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden && state.active) markRead(state.convs.get(state.active));
 });

@@ -212,7 +212,15 @@ button:disabled { opacity: .55; cursor: default; }
   padding-bottom: max(8px, env(safe-area-inset-bottom));
   background: var(--surface-2); border-top: 1px solid var(--border);
 }
-#composer textarea { resize: none; max-height: 140px; border-radius: 20px; padding: 9px 14px; background: var(--surface); }
+#composer .composer-input {
+  flex: 1; min-width: 0; min-height: 42px; max-height: 140px; overflow-y: auto;
+  border: 1px solid var(--border); border-radius: 20px; padding: 9px 14px; background: var(--surface);
+  white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.4; cursor: text;
+}
+#composer .composer-input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+#composer .composer-input:empty::before { content: attr(data-placeholder); color: var(--muted); pointer-events: none; }
+#composer .composer-input[aria-disabled="true"] { opacity: .6; cursor: not-allowed; }
+#composer .composer-input img { display: none; }
 #composer .send { border-radius: 50%; width: 42px; height: 42px; padding: 0; flex: none; font-size: 1.05rem; }
 .gif-btn {
   display: inline-flex; align-items: center; justify-content: center; flex: none; height: 42px;

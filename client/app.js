@@ -434,8 +434,7 @@ function renderChatHeader() {
   $('peer-status').textContent = conv.typing ? 'typing…' : lastSeenText(conv.peer) || conv.peer.email;
   $('peer-status').classList.toggle('typing', !!conv.typing);
   const ready = !!conv.peer.publicKey;
-  $('text').disabled = !ready;
-  $('text').placeholder = ready ? 'Message' : `Waiting for ${conv.peer.name} to set up encryption…`;
+  setComposerEnabled(ready, ready ? 'Message' : `Waiting for ${conv.peer.name} to set up encryption…`);
 }
 
 async function openChat(id, push = true) {
@@ -667,27 +666,62 @@ function retry(m) {
   deliver(conv, m);
 }
 
+// The message box is a contenteditable <div>, not a <textarea>: Android keyboards
+// (Gboard, Samsung) only offer their GIF/sticker buttons to fields that accept rich
+// content, and Chrome only advertises that for contenteditable elements.
+const MAX_TEXT = 4000;
+
+function composerText() {
+  return $('text').innerText.replace(/\u00a0/g, ' ').trim();
+}
+
+function clearComposer() {
+  $('text').replaceChildren();
+}
+
+function setComposerEnabled(on, placeholder) {
+  const box = $('text');
+  box.contentEditable = on ? 'true' : 'false';
+  box.setAttribute('aria-disabled', String(!on));
+  box.dataset.placeholder = placeholder;
+}
+
 async function sendText() {
-  const ta = $('text');
-  const text = ta.value.trim();
+  const text = composerText();
   if (!text) return;
-  ta.value = '';
-  autosize();
+  if (text.length > MAX_TEXT) return toast(`Message is too long (max ${MAX_TEXT} characters)`);
+  clearComposer();
   await sendContent({ text });
 }
 
 async function sendGif(file) {
   if (!file) return;
+  if (file.type && file.type !== 'image/gif') return toast('Only GIFs can be sent here');
   if (file.size > MAX_GIF_BYTES) return toast('GIF is too big (max 1.5 MB)');
   const bytes = new Uint8Array(await file.arrayBuffer());
   if (!isGif(bytes)) return toast('That file is not a GIF');
   await sendContent({ gif: C.b64urlEncode(bytes) });
 }
 
-function autosize() {
-  const ta = $('text');
-  ta.style.height = 'auto';
-  ta.style.height = Math.min(ta.scrollHeight, 140) + 'px';
+function firstImage(dt) {
+  return [...(dt?.files || [])].find((f) => f.type.startsWith('image/'))
+    || [...(dt?.items || [])].find((i) => i.kind === 'file' && i.type.startsWith('image/'))?.getAsFile();
+}
+
+// Some keyboards insert the GIF as an <img> instead of firing a paste event:
+// pull it out of the box and send it.
+async function takeInsertedImages() {
+  const imgs = [...$('text').querySelectorAll('img')];
+  if (!imgs.length) return;
+  imgs.forEach((img) => img.remove());
+  for (const img of imgs) {
+    try {
+      const res = await fetch(img.src);
+      await sendGif(await res.blob());
+    } catch {
+      toast("Couldn't read that GIF. Use the GIF button instead.");
+    }
+  }
 }
 
 let lastTypingSent = 0;
@@ -919,14 +953,28 @@ $('composer').addEventListener('submit', (e) => { e.preventDefault(); sendText()
 $('text').addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendText(); }
 });
-$('text').addEventListener('input', () => { autosize(); sendTyping(); });
+$('text').addEventListener('beforeinput', (e) => {
+  const f = firstImage(e.dataTransfer);
+  if (f) { e.preventDefault(); sendGif(f); }
+});
+$('text').addEventListener('input', () => {
+  const box = $('text');
+  if (box.querySelector('img')) takeInsertedImages();
+  // Keep :empty (and so the placeholder) working after everything is deleted.
+  if (!box.textContent && !box.querySelector('img')) box.replaceChildren();
+  if (box.textContent) sendTyping();
+});
 $('gif-file').addEventListener('change', (e) => { sendGif(e.target.files[0]); e.target.value = ''; });
 $('gif-btn').addEventListener('keydown', (e) => {
   if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('gif-file').click(); }
 });
 $('text').addEventListener('paste', (e) => {
-  const f = [...(e.clipboardData?.files || [])].find((x) => x.type === 'image/gif');
-  if (f) { e.preventDefault(); sendGif(f); }
+  e.preventDefault();
+  const f = firstImage(e.clipboardData);
+  if (f) return sendGif(f);
+  // Paste as plain text only, never as formatted HTML.
+  const text = e.clipboardData?.getData('text/plain');
+  if (text) document.execCommand('insertText', false, text);
 });
 const chatEl = $('chat');
 chatEl.addEventListener('dragover', (e) => { e.preventDefault(); chatEl.classList.add('dragging'); });
@@ -934,7 +982,7 @@ chatEl.addEventListener('dragleave', () => chatEl.classList.remove('dragging'));
 chatEl.addEventListener('drop', (e) => {
   e.preventDefault();
   chatEl.classList.remove('dragging');
-  sendGif([...(e.dataTransfer?.files || [])].find((x) => x.type === 'image/gif'));
+  sendGif(firstImage(e.dataTransfer));
 });
 
 document.addEventListener('visibilitychange', () => {

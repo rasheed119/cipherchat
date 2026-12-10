@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'self' https://accounts.google.com/gsi/style; frame-src https://accounts.google.com/gsi/; img-src 'self' data: blob:; connect-src 'self' https://cipherchat-relay-3tkd.onrender.com wss://cipherchat-relay-3tkd.onrender.com https://accounts.google.com/gsi/; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'self' https://accounts.google.com/gsi/style; frame-src https://accounts.google.com/gsi/; img-src 'self' data: blob:; connect-src 'self' data: blob: https://cipherchat-relay-3tkd.onrender.com wss://cipherchat-relay-3tkd.onrender.com https://accounts.google.com/gsi/; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
   <meta name="referrer" content="no-referrer">
   <title>CipherChat</title>
   <meta name="description" content="End-to-end encrypted messaging. The server only ever stores ciphertext.">
@@ -11,9 +11,9 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
-  <link rel="stylesheet" href="styles.css?v=5">
+  <link rel="stylesheet" href="styles.css?v=6">
   <script src="config.js"></script>
-  <script type="module" src="app.js?v=5"></script>
+  <script type="module" src="app.js?v=6"></script>
 </head>
 <body>
   <div id="loading" class="center-screen"><img src="icons/icon.svg" alt="" width="64" height="64"><p class="muted">Loading…</p></div>
@@ -131,7 +131,7 @@
         <form id="composer">
           <label for="gif-file" id="gif-btn" class="gif-btn" role="button" tabindex="0" aria-label="Send a GIF" title="Send a GIF (or paste / drop one)">GIF</label>
           <input type="file" id="gif-file" class="visually-hidden" accept="image/gif" tabindex="-1">
-          <textarea id="text" rows="1" maxlength="4000" placeholder="Message" autocomplete="off"></textarea>
+          <div id="text" class="composer-input" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Message" data-placeholder="Message" enterkeyhint="send" spellcheck="true"></div>
           <button class="primary send" aria-label="Send">➤</button>
         </form>
       </div>

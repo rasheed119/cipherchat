@@ -7,3 +7,12 @@ services:
     startCommand: npm start
     healthCheckPath: /healthz
     autoDeploy: true
+    envVars:
+      - key: MONGODB_URI        # mongodb+srv://user:pass@cluster.../  (required)
+        sync: false
+      - key: MONGODB_DB
+        value: cipherchat
+      - key: GOOGLE_CLIENT_ID   # optional: enables "Continue with Google"
+        sync: false
+      - key: CORS_ORIGINS
+        value: https://cipherchat-rose.vercel.app

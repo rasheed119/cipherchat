@@ -1,57 +1,99 @@
 # CipherChat
 
-An end-to-end encrypted chat app that installs as a PWA. Messages are encrypted in the
-browser with the Web Crypto API; the relay server only ever stores and forwards ciphertext.
+A WhatsApp-style messenger with end-to-end encryption that installs as a PWA.
 
+- Sign up with **email and password** or **Continue with Google**.
+- Start a 1:1 chat by entering someone's email. You get live delivery, typing indicators,
+  online and last-seen status, and ✓ / ✓✓ / blue ✓✓ ticks for sent, delivered and read.
+- Text and **GIFs** (up to 1.5 MB) are encrypted in the browser. **MongoDB** stores accounts
+  and the *ciphertext* history, so chats sync across devices.
 - **Vercel** hosts the static PWA (`client/`).
-- **Render** runs the WebSocket relay (`server/`), which also serves the same PWA.
+- **Render** runs the API and WebSocket server (`server/`), which also serves the same PWA.
 
 ## How the encryption works
 
 | Piece | What it is |
 | --- | --- |
-| Room secret | 32 random bytes, kept in the invite link's `#k=` fragment. Browsers never send the fragment to a server. |
-| Passphrase rooms | Secret = PBKDF2-SHA-256(passphrase, 600 000 iterations). Same passphrase → same room. |
-| Message key | HKDF-SHA-256(secret) → AES-GCM-256 key, non-extractable. |
-| Each message | `{id, from, name, ts, text}` or `{…, gif}` as JSON, sealed with AES-GCM, a fresh 96-bit IV and the room id as associated data. Display names are inside the ciphertext. |
-| Room id (all the relay sees) | First 16 bytes of SHA-256("cipherchat/room/" ‖ secret). |
-| Safety code | 30 digits from SHA-256("cipherchat/verify/" ‖ secret); compare out of band to confirm you share the key. |
+| Identity key | Each account has an ECDH P-256 key pair made in the browser. The public key is published. The private key stays on the device in IndexedDB as a non-extractable `CryptoKey`. |
+| Key backup | So a new device can restore it, the private key is encrypted with your **backup passphrase** before it is uploaded: PBKDF2-SHA-256 with 600 000 iterations and a random salt, then AES-GCM-256. The server never sees the passphrase, and it cannot be recovered. |
+| Chat key | ECDH(my private key, their public key) → HKDF-SHA-256, salted with the conversation id → an AES-GCM-256 key per conversation. |
+| Each message | `{text}` or `{gif}` as JSON, sealed with AES-GCM, a fresh 96-bit IV, and the conversation id, sender id and message id as associated data. The server cannot move a message to another chat or attribute it to the other person. |
+| Safety code | 30 digits from SHA-256 of both public keys. Compare it in person or on a call (the 🔒 button) to rule out a server-substituted key. |
 
-**GIFs** (up to 1.5 MB) are sent with the GIF button, by pasting, or by dropping a file on the
-chat. The file bytes travel inside the same encrypted message, so the relay sees only
-ciphertext, and no third-party GIF service is contacted. On receipt the bytes must start
-with a GIF header and are shown from an `image/gif` blob, so a sender cannot slip in SVG or HTML.
+**What MongoDB holds:**
 
-The relay keeps up to 200 ciphertext messages (at most 20 MB) per room for 24 hours, in memory
-only, with a 150 MB cap across all rooms, so people who join late can catch up. Restarting the
-relay wipes it.
+- `users`: email, name, scrypt password hash or Google id, public key, and the encrypted key backup.
+- `sessions`: SHA-256 hashes of login tokens, with a 30-day TTL.
+- `conversations`: the two members, timestamps and unread counts.
+- `messages`: sender, recipient, ciphertext and timestamps.
+
+The server never stores message text, GIFs or private keys in readable form.
+
+**GIFs** travel inside the same encrypted message. When one arrives, its bytes must start with a
+GIF header, and it is shown from an `image/gif` blob, so a sender can't slip in SVG or HTML.
 
 ### Limits, honestly stated
 
-- Anyone holding the invite link can read and post. There are no per-user keys, so there is
-  no forward secrecy and no way to remove someone except moving to a new room.
-- Recent room links are saved in this browser's `localStorage` so you can reopen them;
-  use **Forget** to remove one.
-- You are trusting whichever host serves you the JavaScript. Self-host if that matters.
-- The relay can see timing, message sizes, IP addresses and how many people are in a room.
+- **No forward secrecy.** The chat key is fixed for each pair of identity keys. If a private key
+  *and* the stored ciphertext both leak, past messages can be read. Signal-style ratcheting
+  would fix this.
+- **The backup is only as strong as the backup passphrase.** The server holds the encrypted
+  backup, so a weak passphrase could be brute-forced offline. Use a few random words.
+- **Email sign-ups are not verified.** No mail is sent, so someone could register an address
+  they don't own. Check the safety code with people who matter. Google sign-ins are verified
+  by Google. An email that is already registered with a password can't then be used for
+  Google sign-in, and the reverse holds too.
+- **Resetting keys** ("Forgot passphrase?") makes earlier messages unreadable everywhere, and
+  your contacts see a new safety code.
+- **The server can see metadata:** who talks to whom, when, message sizes, and IP addresses.
+- **You trust whoever serves the JavaScript.** Self-host if that matters.
 
 ## Run locally
 
 ```bash
 npm install
-npm start          # http://localhost:8080 (serves the PWA and the relay)
-npm test           # crypto round-trip and tamper tests
-npm run icons      # regenerate PNG icons
+npm run dev        # http://localhost:8080, using a throwaway in-memory MongoDB
+MONGODB_URI=mongodb://localhost:27017 npm run dev   # or a real database
+npm test           # crypto tests + full API/WebSocket test against an in-memory MongoDB
 ```
+
+## Configuration (environment variables)
+
+| Variable | Needed | What it does |
+| --- | --- | --- |
+| `MONGODB_URI` | yes | MongoDB connection string, e.g. a MongoDB Atlas `mongodb+srv://…` URI. Without it the API answers 503. |
+| `MONGODB_DB` | no | Database name (default `cipherchat`). |
+| `GOOGLE_CLIENT_ID` | no | OAuth 2.0 Web client id. When set, the "Continue with Google" button appears. |
+| `CORS_ORIGINS` | no | Comma-separated origins allowed to call the API (default `https://cipherchat-rose.vercel.app`). |
+
+### MongoDB Atlas
+
+1. Create a free M0 cluster.
+2. Add a database user.
+3. Under Network Access, allow `0.0.0.0/0`, because Render's free IPs aren't fixed.
+4. Copy the `mongodb+srv://` connection string into `MONGODB_URI` on Render.
+
+### Google sign-in
+
+1. In Google Cloud Console → APIs & Services → Credentials, create an **OAuth client ID**
+   of type **Web application**.
+2. Add these **Authorized JavaScript origins**:
+   - `https://cipherchat-rose.vercel.app`
+   - `https://cipherchat-relay-3tkd.onrender.com`
+   - `http://localhost:8080`
+3. Put the client id in `GOOGLE_CLIENT_ID` on Render.
+
+The server checks Google's ID-token signature against Google's published keys, along with
+the audience, issuer, expiry and `email_verified`.
 
 ## Deploy
 
-**Render** — `render.yaml` defines a free Node web service named `cipherchat-relay`
-(`npm ci --omit=dev`, `npm start`, health check `/healthz`).
+- **Render:** `render.yaml` defines the `cipherchat-relay` web service
+  (`npm ci --omit=dev`, `npm start`, health check `/healthz`). Set the environment variables
+  above in the dashboard.
+- **Vercel:** `vercel.json` publishes `client/` as a static site with no build step.
+  `client/config.js` points every non-Render host at `https://cipherchat-relay-3tkd.onrender.com`.
+  The CSP in `client/index.html` allows that host too. Update both if your server moves.
 
-**Vercel** — `vercel.json` publishes `client/` as a static site with no build step.
-`client/config.js` points non-Render hosts at `wss://cipherchat-relay-3tkd.onrender.com/ws`;
-change it if your relay lives elsewhere.
-
-Free Render services sleep when idle, so the first connection after a quiet spell can take
-up to a minute; the client keeps retrying until it connects.
+Free Render services sleep when idle, so the first request after a quiet spell can take
+up to a minute. The app shows "Waking up the server…" and retries on its own.

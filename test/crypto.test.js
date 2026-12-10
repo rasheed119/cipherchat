@@ -1,28 +1,47 @@
-import { test } from 'node:test';
+import test from 'node:test';
 import assert from 'node:assert/strict';
-import { newSecret, secretFromPassphrase, openRoom, seal, open } from '../client/crypto.js';
+import * as C from '../client/crypto.js';
 
-test('round-trips a message and binds it to the room', async () => {
-  const a = await openRoom(newSecret());
-  const b = await openRoom(newSecret());
-  const sealed = await seal(a, { id: 'x', text: 'hello' });
-  assert.deepEqual(await open(a, sealed), { id: 'x', text: 'hello' });
-  assert.equal(await open(b, sealed), null, 'other keys cannot read it');
-  assert.ok(!sealed.includes('hello'));
+test('both sides derive the same conversation key; outsiders and tampering fail', async () => {
+  const alice = await C.generateIdentity();
+  const bob = await C.generateIdentity();
+  const eve = await C.generateIdentity();
+  const conv = 'a'.repeat(24);
+  const kA = await C.conversationKey(await C.importPrivateKey(alice.jwk), bob.publicKey, conv);
+  const kB = await C.conversationKey(await C.importPrivateKey(bob.jwk), alice.publicKey, conv);
+  const kE = await C.conversationKey(await C.importPrivateKey(eve.jwk), alice.publicKey, conv);
+  const meta = { conv, from: 'alice-id', clientId: 'abcdefgh1234' };
+
+  const data = await C.seal(kA, meta, { text: 'hi <b>bob</b>' });
+  assert.deepEqual(await C.open(kB, meta, data), { text: 'hi <b>bob</b>' });
+  assert.equal(await C.open(kE, meta, data), null, 'third party cannot read');
+  assert.equal(await C.open(kB, { ...meta, from: 'bob-id' }, data), null, 'sender is bound');
+  assert.equal(await C.open(kB, { ...meta, conv: 'b'.repeat(24) }, data), null, 'conversation is bound');
+  const bytes = C.b64urlDecode(data);
+  bytes[20] ^= 1;
+  assert.equal(await C.open(kB, meta, C.b64urlEncode(bytes)), null, 'tampering detected');
+
+  const otherConv = await C.conversationKey(await C.importPrivateKey(bob.jwk), alice.publicKey, 'c'.repeat(24));
+  assert.equal(await C.open(otherConv, meta, data), null, 'per-conversation keys differ');
 });
 
-test('rejects tampered ciphertext', async () => {
-  const r = await openRoom(newSecret());
-  const sealed = await seal(r, { text: 'hi' });
-  const flipped = sealed.slice(0, 20) + (sealed[20] === 'A' ? 'B' : 'A') + sealed.slice(21);
-  assert.equal(await open(r, flipped), null);
+test('private key backup round-trips only with the right passphrase', async () => {
+  const id = await C.generateIdentity();
+  const backup = await C.wrapPrivateKey(id.jwk, 'correct horse battery', id.publicKey);
+  assert.equal(backup.iterations, C.PBKDF2_ITERATIONS);
+  assert.match(backup.salt, /^[A-Za-z0-9_-]{22}$/);
+  assert.match(backup.iv, /^[A-Za-z0-9_-]{16}$/);
+  const jwk = await C.unwrapPrivateKey(backup, 'correct horse battery', id.publicKey);
+  assert.equal(C.publicKeyFromJwk(jwk), id.publicKey);
+  await assert.rejects(C.unwrapPrivateKey(backup, 'wrong passphrase', id.publicKey), /Wrong passphrase/);
 });
 
-test('same passphrase gives the same room; room id reveals nothing obvious', async () => {
-  const [s1, s2] = await Promise.all([secretFromPassphrase('correct horse battery'), secretFromPassphrase('correct horse battery')]);
-  const [r1, r2] = await Promise.all([openRoom(s1), openRoom(s2)]);
-  assert.equal(r1.roomId, r2.roomId);
-  assert.equal(r1.safety, r2.safety);
-  assert.match(r1.roomId, /^[a-f0-9]{32}$/);
-  assert.match(r1.safety, /^(\d{5} ){5}\d{5}$/);
+test('safety code is symmetric and well-formed', async () => {
+  const a = await C.generateIdentity();
+  const b = await C.generateIdentity();
+  const s1 = await C.safetyCode(a.publicKey, b.publicKey);
+  const s2 = await C.safetyCode(b.publicKey, a.publicKey);
+  assert.equal(s1, s2);
+  assert.match(s1, /^(\d{5} ){5}\d{5}$/);
+  assert.match(a.publicKey, /^[A-Za-z0-9_-]{87}$/);
 });

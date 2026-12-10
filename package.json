@@ -2,17 +2,23 @@
   "name": "cipherchat",
   "version": "1.0.0",
   "private": true,
-  "description": "End-to-end encrypted PWA chat. The relay only ever sees ciphertext.",
+  "description": "End-to-end encrypted messenger. Accounts and ciphertext in MongoDB; keys stay on your devices.",
   "type": "module",
   "main": "server/server.js",
   "scripts": {
     "start": "node server/server.js",
-    "dev": "node --watch server/server.js",
+    "dev": "node --watch server/dev.js",
     "icons": "node scripts/make-icons.js",
     "test": "node --test"
   },
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "dependencies": {
+    "mongodb": "^7.10.0",
     "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "mongodb-memory-server": "^10.4.3"
   }
 }

@@ -1,7 +1,7 @@
 {
   "name": "CipherChat",
   "short_name": "CipherChat",
-  "description": "End-to-end encrypted chat rooms. The server only ever sees ciphertext.",
+  "description": "End-to-end encrypted messaging. The server only ever stores ciphertext.",
   "id": "./",
   "start_url": "./",
   "scope": "./",

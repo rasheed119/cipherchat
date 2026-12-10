@@ -3,84 +3,137 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self' ws: wss:; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'self' https://accounts.google.com/gsi/style; frame-src https://accounts.google.com/gsi/; img-src 'self' data: blob:; connect-src 'self' https://cipherchat-relay-3tkd.onrender.com wss://cipherchat-relay-3tkd.onrender.com https://accounts.google.com/gsi/; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
   <meta name="referrer" content="no-referrer">
   <title>CipherChat</title>
-  <meta name="description" content="End-to-end encrypted chat rooms. The server only ever sees ciphertext.">
+  <meta name="description" content="End-to-end encrypted messaging. The server only ever stores ciphertext.">
   <meta name="theme-color" content="#0f1222">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
-  <link rel="stylesheet" href="styles.css?v=3">
+  <link rel="stylesheet" href="styles.css?v=4">
   <script src="config.js"></script>
-  <script type="module" src="app.js?v=3"></script>
+  <script type="module" src="app.js?v=4"></script>
 </head>
 <body>
-  <main id="home" class="view">
-    <header class="brand">
-      <img src="icons/icon.svg" alt="" width="44" height="44">
-      <div>
-        <h1>CipherChat</h1>
-        <p>End-to-end encrypted rooms. Keys never leave your device.</p>
+  <div id="loading" class="center-screen"><img src="icons/icon.svg" alt="" width="64" height="64"><p class="muted">Loading…</p></div>
+
+  <!-- Sign in / sign up -->
+  <main id="auth" class="center-screen" hidden>
+    <div class="card auth-card">
+      <header class="brand">
+        <img src="icons/icon.svg" alt="" width="48" height="48">
+        <div>
+          <h1>CipherChat</h1>
+          <p>Private messaging, end-to-end encrypted.</p>
+        </div>
+      </header>
+
+      <div class="tabs" role="tablist">
+        <button id="tab-login" type="button" role="tab" aria-selected="true" class="tab active">Sign in</button>
+        <button id="tab-register" type="button" role="tab" aria-selected="false" class="tab">Create account</button>
       </div>
-    </header>
 
-    <section class="card">
-      <label for="name">Your display name</label>
-      <input id="name" maxlength="32" autocomplete="nickname" placeholder="e.g. Sam">
-    </section>
-
-    <section class="card">
-      <h2>Start a private room</h2>
-      <p class="muted">Creates a random 256-bit key. Anyone with the invite link can read and write.</p>
-      <button id="create" class="primary">New encrypted room</button>
-    </section>
-
-    <section class="card">
-      <h2>Join with a passphrase</h2>
-      <p class="muted">Everyone who types the same passphrase lands in the same room. Use something long and unguessable.</p>
-      <form id="pass-form">
-        <input id="passphrase" type="password" minlength="12" required placeholder="At least 12 characters" autocomplete="off">
-        <button class="secondary" id="pass-btn">Join room</button>
+      <form id="auth-form" novalidate>
+        <div id="name-row" hidden>
+          <label for="auth-name">Your name</label>
+          <input id="auth-name" maxlength="60" autocomplete="name" placeholder="e.g. Sam Rivera">
+        </div>
+        <label for="auth-email">Email</label>
+        <input id="auth-email" type="email" maxlength="254" autocomplete="email" required placeholder="you@example.com">
+        <label for="auth-password">Password</label>
+        <input id="auth-password" type="password" minlength="8" maxlength="200" autocomplete="current-password" required placeholder="At least 8 characters">
+        <p id="auth-error" class="error" role="alert" hidden></p>
+        <button id="auth-submit" class="primary wide">Sign in</button>
       </form>
-    </section>
 
-    <section class="card" id="recent-card" hidden>
-      <h2>Recent rooms</h2>
-      <ul id="recent"></ul>
-    </section>
-
-    <footer class="foot">
-      <button id="install" class="link" hidden>Install app</button>
-      <span class="muted small">AES-GCM-256 · HKDF · PBKDF2 · Web Crypto</span>
-    </footer>
-  </main>
-
-  <main id="chat" class="view" hidden>
-    <header class="bar">
-      <button id="back" class="icon" aria-label="Leave room">&larr;</button>
-      <div class="title">
-        <strong id="room-label">Room</strong>
-        <span class="small muted"><span id="status-dot" class="dot"></span> <span id="status">Connecting…</span> · <span id="presence">0</span> online</span>
+      <div id="google-area" hidden>
+        <div class="or"><span>or</span></div>
+        <div id="google-btn"></div>
       </div>
-      <button id="verify" class="icon" aria-label="Safety code" title="Safety code">🔒</button>
-      <button id="share" class="icon" aria-label="Share invite" title="Share invite">⤴</button>
-    </header>
-
-    <div id="safety" class="safety" hidden>
-      <p class="small">Compare this safety code with the other people in the room (in person or on a call). If it matches, you share the same key.</p>
-      <code id="safety-code"></code>
     </div>
-
-    <ol id="messages" aria-live="polite"></ol>
-
-    <form id="composer">
-      <label for="gif-file" id="gif-btn" class="gif-btn" role="button" tabindex="0" aria-label="Send a GIF" title="Send a GIF (or paste / drop one)">GIF</label>
-      <input type="file" id="gif-file" class="visually-hidden" accept="image/gif" tabindex="-1">
-      <textarea id="text" rows="1" maxlength="4000" placeholder="Encrypted message" autocomplete="off"></textarea>
-      <button class="primary" aria-label="Send">Send</button>
-    </form>
   </main>
+
+  <!-- Encryption key setup / unlock -->
+  <main id="keys" class="center-screen" hidden>
+    <div class="card auth-card">
+      <h2 id="keys-title">Protect your chats</h2>
+      <p id="keys-text" class="muted small"></p>
+      <form id="keys-form" novalidate>
+        <label for="keys-pass">Backup passphrase</label>
+        <input id="keys-pass" type="password" minlength="8" maxlength="200" autocomplete="new-password" required>
+        <div id="keys-confirm-row">
+          <label for="keys-pass2">Repeat passphrase</label>
+          <input id="keys-pass2" type="password" minlength="8" maxlength="200" autocomplete="new-password">
+        </div>
+        <p id="keys-error" class="error" role="alert" hidden></p>
+        <button id="keys-submit" class="primary wide">Continue</button>
+      </form>
+      <div class="row-between">
+        <button id="keys-reset" type="button" class="link small" hidden>Forgot passphrase? Reset keys</button>
+        <button id="keys-logout" type="button" class="link small">Sign out</button>
+      </div>
+    </div>
+  </main>
+
+  <!-- The messenger -->
+  <div id="app" class="app" hidden>
+    <aside class="sidebar">
+      <header class="side-head">
+        <div class="avatar" id="me-avatar"></div>
+        <div class="grow">
+          <strong id="me-name"></strong>
+          <div class="small muted"><span id="status-dot" class="dot"></span> <span id="status">Connecting…</span></div>
+        </div>
+        <button id="install" type="button" class="icon" title="Install app" aria-label="Install app" hidden>⤓</button>
+        <button id="menu-btn" type="button" class="icon" aria-haspopup="true" aria-label="Menu">⋮</button>
+        <div id="menu" class="menu" role="menu" hidden>
+          <button type="button" role="menuitem" id="menu-rename">Change name</button>
+          <button type="button" role="menuitem" id="menu-logout">Sign out</button>
+        </div>
+      </header>
+      <form id="new-chat" class="search">
+        <input id="new-chat-email" type="email" placeholder="Start a chat: enter their email" autocomplete="off" aria-label="Email of the person to chat with">
+        <button class="primary" aria-label="Start chat">+</button>
+      </form>
+      <ul id="conv-list" class="conv-list"></ul>
+      <p id="conv-empty" class="muted small empty-hint">No chats yet. Enter a friend's email above to start one. They need a CipherChat account.</p>
+    </aside>
+
+    <section class="main">
+      <div id="placeholder" class="placeholder">
+        <img src="icons/icon.svg" alt="" width="72" height="72">
+        <h2>CipherChat</h2>
+        <p class="muted small">Your messages are end-to-end encrypted.<br>Pick a chat or start a new one.</p>
+      </div>
+
+      <div id="chat" class="chat" hidden>
+        <header class="bar">
+          <button id="back" type="button" class="icon only-mobile" aria-label="Back to chats">&larr;</button>
+          <div class="avatar" id="peer-avatar"></div>
+          <div class="title">
+            <strong id="peer-name"></strong>
+            <span class="small muted" id="peer-status"></span>
+          </div>
+          <button id="verify" type="button" class="icon" aria-label="Encryption details" title="Encryption details">🔒</button>
+        </header>
+
+        <div id="safety" class="safety" hidden>
+          <p class="small">Messages in this chat are end-to-end encrypted. To be sure nobody is in the middle, compare this safety code with <strong id="safety-peer"></strong> in person or on a call.</p>
+          <code id="safety-code"></code>
+        </div>
+
+        <ol id="messages" aria-live="polite"></ol>
+
+        <form id="composer">
+          <label for="gif-file" id="gif-btn" class="gif-btn" role="button" tabindex="0" aria-label="Send a GIF" title="Send a GIF (or paste / drop one)">GIF</label>
+          <input type="file" id="gif-file" class="visually-hidden" accept="image/gif" tabindex="-1">
+          <textarea id="text" rows="1" maxlength="4000" placeholder="Message" autocomplete="off"></textarea>
+          <button class="primary send" aria-label="Send">➤</button>
+        </form>
+      </div>
+    </section>
+  </div>
 
   <div id="toast" role="status" hidden></div>
 </body>

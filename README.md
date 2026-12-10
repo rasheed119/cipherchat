@@ -5,6 +5,8 @@ A WhatsApp-style messenger with end-to-end encryption that installs as a PWA.
 - Sign up with **email and password** or **Continue with Google**.
 - Start a 1:1 chat by entering someone's email. You get live delivery, typing indicators,
   online and last-seen status, and ✓ / ✓✓ / blue ✓✓ ticks for sent, delivered and read.
+- Set a **profile photo** from the ⋮ menu or by tapping your avatar. It's cropped to a square on
+  your device, and only you and people you have a chat with can load it.
 - Text and **GIFs** (up to 1.5 MB) are encrypted in the browser. **MongoDB** stores accounts
   and the *ciphertext* history, so chats sync across devices.
 - **Vercel** hosts the static PWA (`client/`).
@@ -26,6 +28,8 @@ A WhatsApp-style messenger with end-to-end encryption that installs as a PWA.
 - `sessions`: SHA-256 hashes of login tokens, with a 30-day TTL.
 - `conversations`: the two members, timestamps and unread counts.
 - `messages`: sender, recipient, ciphertext and timestamps.
+- `avatars`: profile photos (256×256 JPEG). These are **not** end-to-end encrypted, like
+  profile photos in most messengers.
 
 The server never stores message text, GIFs or private keys in readable form.
 

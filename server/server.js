@@ -30,6 +30,15 @@ const BYTE_LIMIT = { bytes: 6 * 1024 * 1024, refillPerSec: 512 * 1024 };
 const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,63}$/;
 const PUBLIC_KEY = /^[A-Za-z0-9_-]{87}$/;           // raw P-256 point, 65 bytes
 const B64URL = /^[A-Za-z0-9_-]+$/;
+const AVATAR_MAX_BYTES = 200 * 1024;
+
+/** Content type from magic bytes; only formats browsers render safely as <img>. */
+function imageType(b) {
+  if (b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'image/jpeg';
+  if (b.length > 8 && b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'image/png';
+  if (b.length > 12 && b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP') return 'image/webp';
+  return null;
+}
 const CLIENT_ID = /^[A-Za-z0-9_-]{8,40}$/;
 
 const MIME = {
@@ -100,6 +109,7 @@ function publicUser(u) {
   return {
     id: String(u._id), name: u.name, email: u.email, publicKey: u.publicKey || null,
     google: !!u.googleSub, online: isOnline(u._id), lastSeen: u.lastSeen?.getTime() ?? null,
+    avatar: u.avatarV || null, // version stamp; the image itself is fetched from /api/users/:id/avatar
   };
 }
 
@@ -130,6 +140,12 @@ async function contactsOf(userId) {
 async function broadcastPresence(user, online) {
   const lastSeen = user.lastSeen?.getTime() ?? Date.now();
   for (const c of await contactsOf(user._id)) pushTo(c, { t: 'presence', user: String(user._id), online, lastSeen });
+}
+
+async function broadcastProfile(u) {
+  const ev = { t: 'profile', user: String(u._id), name: u.name, avatar: u.avatarV || null };
+  for (const c of await contactsOf(u._id)) pushTo(c, ev);
+  pushTo(u._id, ev);
 }
 
 async function loadConversation(user, convId) {
@@ -286,13 +302,56 @@ async function api(req, res, url) {
 
   const user = await authed(req);
 
+  // Profile photo: a small square image (the client resizes it to 256x256).
+  if (p === '/api/me/avatar' && method === 'PUT') {
+    const body = await readJson(req, AVATAR_MAX_BYTES * 2);
+    let bytes;
+    try { bytes = Buffer.from(String(body.data || ''), 'base64'); } catch { bytes = Buffer.alloc(0); }
+    const type = imageType(bytes);
+    if (!type) throw new HttpError(400, 'bad_image', 'Use a JPEG, PNG or WebP image');
+    if (bytes.length > AVATAR_MAX_BYTES) throw new HttpError(413, 'too_large', 'That image is too large');
+    const avatarV = Date.now();
+    await col('avatars').replaceOne({ _id: user._id }, { _id: user._id, type, data: bytes, updatedAt: new Date() }, { upsert: true });
+    await col('users').updateOne({ _id: user._id }, { $set: { avatarV } });
+    const updated = { ...user, avatarV };
+    await broadcastProfile(updated);
+    return json(res, 200, { user: selfUser(updated) });
+  }
+
+  if (p === '/api/me/avatar' && method === 'DELETE') {
+    await col('avatars').deleteOne({ _id: user._id });
+    await col('users').updateOne({ _id: user._id }, { $unset: { avatarV: '' } });
+    const updated = { ...user, avatarV: null };
+    await broadcastProfile(updated);
+    return json(res, 200, { user: selfUser(updated) });
+  }
+
+  let am;
+  if ((am = /^\/api\/users\/([a-f0-9]{24})\/avatar$/.exec(p)) && method === 'GET') {
+    // Only you and people you have a chat with can see your photo.
+    const id = oid(am[1]);
+    const allowed = id.equals(user._id)
+      || await col('conversations').findOne({ members: { $all: [user._id, id] } }, { projection: { _id: 1 } });
+    const a = allowed && await col('avatars').findOne({ _id: id });
+    if (!a) throw new HttpError(404, 'not_found');
+    const img = Buffer.from(a.data.buffer ?? a.data);
+    res.writeHead(200, {
+      'Content-Type': a.type, 'Content-Length': img.length,
+      'Cache-Control': 'private, max-age=31536000, immutable',
+      'Content-Security-Policy': "default-src 'none'; sandbox", ...SECURITY_HEADERS,
+    });
+    return res.end(img);
+  }
+
   if (p === '/api/me' && method === 'GET') return json(res, 200, { user: selfUser(user) });
 
   if (p === '/api/me' && method === 'PATCH') {
     const name = str((await readJson(req)).name, 60);
     if (!name) throw new HttpError(400, 'bad_name', 'Enter your name');
     await col('users').updateOne({ _id: user._id }, { $set: { name } });
-    return json(res, 200, { user: selfUser({ ...user, name }) });
+    const updated = { ...user, name };
+    await broadcastProfile(updated);
+    return json(res, 200, { user: selfUser(updated) });
   }
 
   // Upload the public key and the passphrase-encrypted private key backup.
@@ -403,7 +462,7 @@ const server = http.createServer(async (req, res) => {
   }
   if (req.method === 'OPTIONS') {
     res.writeHead(204, {
-      'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH',
+      'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE',
       'Access-Control-Allow-Headers': 'Authorization, Content-Type', 'Access-Control-Max-Age': '600',
     });
     return res.end();

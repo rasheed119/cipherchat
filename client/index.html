@@ -11,9 +11,9 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
-  <link rel="stylesheet" href="styles.css?v=4">
+  <link rel="stylesheet" href="styles.css?v=5">
   <script src="config.js"></script>
-  <script type="module" src="app.js?v=4"></script>
+  <script type="module" src="app.js?v=5"></script>
 </head>
 <body>
   <div id="loading" class="center-screen"><img src="icons/icon.svg" alt="" width="64" height="64"><p class="muted">Loading…</p></div>
@@ -80,7 +80,8 @@
   <div id="app" class="app" hidden>
     <aside class="sidebar">
       <header class="side-head">
-        <div class="avatar" id="me-avatar"></div>
+        <label for="avatar-file" class="avatar clickable" id="me-avatar" title="Change profile photo"></label>
+        <input type="file" id="avatar-file" class="visually-hidden" accept="image/*" tabindex="-1">
         <div class="grow">
           <strong id="me-name"></strong>
           <div class="small muted"><span id="status-dot" class="dot"></span> <span id="status">Connecting…</span></div>
@@ -88,6 +89,8 @@
         <button id="install" type="button" class="icon" title="Install app" aria-label="Install app" hidden>⤓</button>
         <button id="menu-btn" type="button" class="icon" aria-haspopup="true" aria-label="Menu">⋮</button>
         <div id="menu" class="menu" role="menu" hidden>
+          <label for="avatar-file" role="menuitem" class="menu-item">Change profile photo</label>
+          <button type="button" role="menuitem" id="menu-remove-photo" hidden>Remove profile photo</button>
           <button type="button" role="menuitem" id="menu-rename">Change name</button>
           <button type="button" role="menuitem" id="menu-logout">Sign out</button>
         </div>

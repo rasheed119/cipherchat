@@ -67,11 +67,75 @@ function initials(name) {
   return ((parts[0]?.[0] || '?') + (parts.length > 1 ? parts.at(-1)[0] : '')).toUpperCase();
 }
 
-function paintAvatar(el, name) {
+// Profile photos are fetched with the session token (they're private to your contacts)
+// and kept as blob URLs, keyed by user id + version.
+const avatarCache = new Map();
+function avatarUrl(id, v) {
+  const key = `${id}:${v}`;
+  if (!avatarCache.has(key)) {
+    avatarCache.set(key, fetch(`${API}/api/users/${id}/avatar?v=${v}`, { headers: { Authorization: `Bearer ${state.token}` } })
+      .then((r) => (r.ok ? r.blob() : null))
+      .then((b) => (b && b.type.startsWith('image/') ? URL.createObjectURL(b) : null))
+      .catch(() => null));
+  }
+  return avatarCache.get(key);
+}
+
+/** Paints initials on a coloured circle, then the profile photo once it has loaded. */
+function paintAvatar(el, user) {
+  const name = user?.name || '?';
   let h = 0;
   for (const ch of String(name)) h = (h * 31 + ch.codePointAt(0)) >>> 0;
+  const stamp = `${user?.id}:${user?.avatar || ''}`;
+  el.dataset.stamp = stamp;
   el.textContent = initials(name);
   el.style.background = `hsl(${h % 360} 55% 45%)`;
+  if (!user?.avatar) return;
+  avatarUrl(user.id, user.avatar).then((url) => {
+    if (!url || el.dataset.stamp !== stamp) return;
+    const img = document.createElement('img');
+    img.alt = '';
+    img.src = url;
+    el.replaceChildren(img);
+  });
+}
+
+/** Center-crops and scales a picked image to a 256x256 JPEG. */
+async function squareJpeg(file) {
+  const bmp = await createImageBitmap(file);
+  const side = Math.min(bmp.width, bmp.height);
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, 256, 256);
+  ctx.drawImage(bmp, (bmp.width - side) / 2, (bmp.height - side) / 2, side, side, 0, 0, 256, 256);
+  bmp.close?.();
+  const blob = await new Promise((r) => canvas.toBlob(r, 'image/jpeg', 0.85));
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  let s = '';
+  for (const b of bytes) s += String.fromCharCode(b);
+  return btoa(s);
+}
+
+function renderMe() {
+  paintAvatar($('me-avatar'), state.me);
+  $('me-name').textContent = state.me.name;
+  $('menu-remove-photo').hidden = !state.me.avatar;
+}
+
+async function setProfilePhoto(file) {
+  if (!file) return;
+  if (!file.type.startsWith('image/')) return toast('Choose an image');
+  try {
+    const data = await squareJpeg(file);
+    const { user } = await api('/api/me/avatar', { method: 'PUT', body: { data } });
+    state.me = { ...state.me, avatar: user.avatar };
+    renderMe();
+    toast('Profile photo updated');
+  } catch (e) {
+    toast(e.status !== undefined ? e.message : "Couldn't read that image");
+  }
 }
 
 const sameDay = (a, b) => new Date(a).toDateString() === new Date(b).toDateString();
@@ -285,8 +349,7 @@ async function decryptMessage(conv, m) {
 
 async function startApp() {
   show('app');
-  paintAvatar($('me-avatar'), state.me.name);
-  $('me-name').textContent = state.me.name;
+  renderMe();
   connect();
   await loadConversations();
   const m = /^#\/c\/([a-f0-9]{24})$/.exec(location.hash);
@@ -324,7 +387,7 @@ function renderConvList() {
     li.dataset.id = c.id;
     const av = document.createElement('div');
     av.className = 'avatar' + (c.peer.online ? ' online' : '');
-    paintAvatar(av, c.peer.name);
+    paintAvatar(av, c.peer);
     const body = document.createElement('div');
     body.className = 'conv-body';
     const top = document.createElement('div');
@@ -366,7 +429,7 @@ function revokeBlobs() {
 function renderChatHeader() {
   const conv = state.convs.get(state.active);
   if (!conv) return;
-  paintAvatar($('peer-avatar'), conv.peer.name);
+  paintAvatar($('peer-avatar'), conv.peer);
   $('peer-name').textContent = conv.peer.name;
   $('peer-status').textContent = conv.typing ? 'typing…' : lastSeenText(conv.peer) || conv.peer.email;
   $('peer-status').classList.toggle('typing', !!conv.typing);
@@ -758,6 +821,20 @@ async function onEvent(msg) {
       renderConvList();
       break;
     }
+    case 'profile': {
+      if (msg.user === state.me.id) {
+        state.me = { ...state.me, name: msg.name, avatar: msg.avatar };
+        renderMe();
+      }
+      for (const conv of state.convs.values()) {
+        if (conv.peer.id !== msg.user) continue;
+        conv.peer.name = msg.name;
+        conv.peer.avatar = msg.avatar;
+      }
+      renderConvList();
+      renderChatHeader();
+      break;
+    }
     case 'error':
       if (msg.error === 'rate_limited') toast('Slow down a little');
       break;
@@ -779,14 +856,22 @@ $('keys-reset').onclick = () => {
 $('menu-btn').onclick = (e) => { e.stopPropagation(); $('menu').hidden = !$('menu').hidden; };
 document.addEventListener('click', () => { $('menu').hidden = true; });
 $('menu-logout').onclick = signOut;
+$('avatar-file').addEventListener('change', (e) => { setProfilePhoto(e.target.files[0]); e.target.value = ''; });
+$('menu-remove-photo').onclick = async () => {
+  try {
+    const { user } = await api('/api/me/avatar', { method: 'DELETE' });
+    state.me = { ...state.me, avatar: user.avatar };
+    renderMe();
+    toast('Profile photo removed');
+  } catch (e) { toast(e.message); }
+};
 $('menu-rename').onclick = async () => {
   const name = prompt('Your name', state.me.name);
   if (!name || !name.trim()) return;
   try {
     const { user } = await api('/api/me', { method: 'PATCH', body: { name: name.trim() } });
     state.me = { ...state.me, name: user.name };
-    $('me-name').textContent = user.name;
-    paintAvatar($('me-avatar'), user.name);
+    renderMe();
   } catch (e) { toast(e.message); }
 };
 

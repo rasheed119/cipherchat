@@ -155,3 +155,32 @@ test('register, login, keys, chat, delivery and read receipts', async () => {
   aliceWs.close();
   bobWs2.close();
 });
+
+test('profile photos: upload, visible to contacts only, removable', async () => {
+  const carol = await account('Carol', 'carol@example.com');
+  const dan = await account('Dan', 'dan@example.com');
+  const stranger = await account('Stranger', 'stranger@example.com');
+  // 1x1 PNG
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+
+  assert.equal((await call('/api/me/avatar', { method: 'PUT', token: carol.token, body: { data: Buffer.from('<svg/>').toString('base64') } })).status, 400);
+  const up = await call('/api/me/avatar', { method: 'PUT', token: carol.token, body: { data: png } });
+  assert.equal(up.status, 200);
+  assert.ok(up.body.user.avatar, 'version stamp returned');
+
+  const path = `/api/users/${carol.user.id}/avatar`;
+  const get = (token) => fetch(base + path, { headers: { Authorization: `Bearer ${token}` } });
+  assert.equal((await get(carol.token)).status, 200, 'owner can see it');
+  assert.equal((await get(dan.token)).status, 404, 'not visible before a chat exists');
+
+  const conv = (await call('/api/conversations', { method: 'POST', token: dan.token, body: { email: 'carol@example.com' } })).body.conversation;
+  assert.equal(conv.peer.avatar, up.body.user.avatar);
+  const res = await get(dan.token);
+  assert.equal(res.status, 200, 'contact can see it');
+  assert.equal(res.headers.get('content-type'), 'image/png');
+  assert.equal(Buffer.from(await res.arrayBuffer()).toString('base64'), png);
+  assert.equal((await get(stranger.token)).status, 404, 'strangers cannot');
+
+  assert.equal((await call('/api/me/avatar', { method: 'DELETE', token: carol.token })).body.user.avatar, null);
+  assert.equal((await get(dan.token)).status, 404);
+});

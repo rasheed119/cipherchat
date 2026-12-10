@@ -1,7 +1,7 @@
 // Offline app shell. API calls and chat traffic are never cached.
-const CACHE = 'cipherchat-v4';
+const CACHE = 'cipherchat-v5';
 const SHELL = [
-  './', 'index.html', 'styles.css?v=4', 'app.js?v=4', 'crypto.js', 'config.js',
+  './', 'index.html', 'styles.css?v=5', 'app.js?v=5', 'crypto.js', 'config.js',
   'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png',
 ];
 

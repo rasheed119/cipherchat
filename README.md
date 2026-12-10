@@ -44,7 +44,7 @@ npm run icons      # regenerate PNG icons
 (`npm ci --omit=dev`, `npm start`, health check `/healthz`).
 
 **Vercel** — `vercel.json` publishes `client/` as a static site with no build step.
-`client/config.js` points non-Render hosts at `wss://cipherchat-relay.onrender.com/ws`;
+`client/config.js` points non-Render hosts at `wss://cipherchat-relay-3tkd.onrender.com/ws`;
 change it if your relay lives elsewhere.
 
 Free Render services sleep when idle, so the first connection after a quiet spell can take

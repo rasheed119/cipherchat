@@ -5,5 +5,5 @@
 (function () {
   var h = location.hostname;
   var sameOrigin = h === 'localhost' || h === '127.0.0.1' || /\.onrender\.com$/.test(h);
-  window.CIPHERCHAT_RELAY = sameOrigin ? '' : 'wss://cipherchat-relay.onrender.com/ws';
+  window.CIPHERCHAT_RELAY = sameOrigin ? '' : 'wss://cipherchat-relay-3tkd.onrender.com/ws';
 })();
